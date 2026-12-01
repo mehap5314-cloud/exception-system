@@ -381,7 +381,7 @@
         <div class="field"><label>من تاريخ</label><input type="text" id="aFrom" class="cal-btn" placeholder="اختر 📅" readonly></div>
         <div class="field"><label>إلى تاريخ</label><input type="text" id="aTo" class="cal-btn" placeholder="اختر 📅" readonly></div>
         <button class="btn" id="aClear" style="align-self:flex-end">✕ مسح</button>
-        <span class="count" style="align-self:center">📊 التحليل بيشتغل على السجلات المسجلة هنا أو المستوردة من Excel</span>
+        <span class="count" style="align-self:center" id="anaMonthHint">📊 التحليل بيشتغل على السجلات المسجلة هنا أو المستوردة من Excel</span>
       </div>
       <div class="kpi-grid">
         <div class="kpi" data-kpi="exc" title="اضغط لعرض السجل"><div class="ic">🎫</div><div><div class="num" id="kExc">0</div><div class="lbl">عدد الأكسبشن</div></div></div>
@@ -1288,8 +1288,9 @@ function fillMonthSelect(E,M,P){
   if(!months.includes(cur))months.unshift(cur);
   const sel=$('#chMonth');
   const prev=sel.value;
-  sel.innerHTML=months.map(k=>{const[y,m]=k.split('-');return '<option value="'+k+'">'+new Date(y,m-1,1).toLocaleString('ar-EG',{month:'long'})+' '+y+'</option>';}).join('');
-  sel.value=months.includes(prev)?prev:months[0];
+  sel.innerHTML='<option value="all">كل الشهور</option>'+months.map(k=>{const[y,m]=k.split('-');return '<option value="'+k+'">'+new Date(y,m-1,1).toLocaleString('ar-EG',{month:'long'})+' '+y+'</option>';}).join('');
+  /* الافتراضي = الشهر الحالي — أول ما شهر جديد يبدأ الأرقام تبدأ من صفر */
+  sel.value=(prev==='all'||months.includes(prev))?prev:cur;
 }
 on('chMonth','change',renderAnalysis);
 
@@ -1298,8 +1299,29 @@ function filteredData(){
   const inR=d=>(!from||d>=from)&&(!to||d<=to);
   return [exc.filter(r=>inR(r.date)),emp.filter(r=>inR(r.entryDate)),prod.filter(r=>inR(r.entryDate||r.purchase))];
 }
+function monthKey(){const v=$('#chMonth')?$('#chMonth').value:'';return v||todayISO().slice(0,7);}
+function inMonthFilter(d,mk){return !mk||mk==='all'||normDate(d).slice(0,7)===mk;}
+function monthLabel(mk){
+  if(!mk||mk==='all')return 'كل الشهور';
+  const[y,m]=mk.split('-');return new Date(+y,+m-1,1).toLocaleString('ar-EG',{month:'long'})+' '+y;
+}
+/* بيانات التحليل: فلتر التاريخ + فلتر الشهر المختار — الكروت والرسومات والمودال كلهم من نفس المصدر */
+function analysisData(){
+  const [E0,M0,P0]=filteredData();
+  const mk=monthKey();
+  const E=E0.filter(r=>inMonthFilter(r.date,mk));
+  const M=M0.filter(r=>inMonthFilter(r.entryDate,mk));
+  const P=P0.filter(r=>inMonthFilter(r.entryDate||r.purchase,mk));
+  const P2=P0.map(r=>Object.assign({},r,{entryDate:r.entryDate||r.purchase})).filter(r=>inMonthFilter(r.entryDate,mk));
+  return {E,M,P,P2,mk};
+}
 function renderAnalysis(){
-  const [E,M,P]=filteredData();
+  const [E0,M0,P0]=filteredData();
+  const P0m=P0.map(r=>Object.assign({},r,{entryDate:r.entryDate||r.purchase}));
+  fillMonthSelect(E0,M0,P0m);
+  const {E,M,P,P2,mk}=analysisData();
+  const hint=$('#anaMonthHint');
+  if(hint)hint.textContent='📊 التحليل: '+monthLabel(mk);
   $('#kExc').textContent=fmt(E.length);
   $('#kRefund').textContent=money(E.reduce((a,r)=>a+(+r.amount||0),0))+' ج';
   $('#kEmp').textContent=fmt(M.length);
@@ -1309,14 +1331,12 @@ function renderAnalysis(){
 
   /* المؤشرات شهريًا: رسم يومي لكل أيام الشهر المختار مع قيمة فوق كل نقطة */
   /* المؤشرات شهريًا: مشاكل المنتجات تُحسب من تاريخ التسجيل (مش تاريخ الشراء) */
-  const P2=P.map(r=>Object.assign({},r,{entryDate:r.entryDate||r.purchase}));
-  fillMonthSelect(E,M,P2);
-  const mk=$('#chMonth').value||todayISO().slice(0,7);
-  const [my,mm]=mk.split('-');
+  const mkSel=(mk==='all')?todayISO().slice(0,7):mk;
+  const [my,mm]=mkSel.split('-');
   const dim=new Date(+my,+mm,0).getDate();
   const mShort=new Date(+my,+mm-1,1).toLocaleString('ar-EG',{month:'short'});
   const days=[...Array(dim)].map((_,i)=>i+1);
-  const dayCnt=(arr,field)=>days.map(d=>arr.filter(r=>normDate(r[field])===mk+'-'+String(d).padStart(2,'0')).length);
+  const dayCnt=(arr,field)=>days.map(d=>arr.filter(r=>normDate(r[field])===mkSel+'-'+String(d).padStart(2,'0')).length);
   draw('chAllMonthly',{type:'line',data:{labels:days.map(d=>d+' '+mShort),datasets:[
     {label:'أكسبشن',data:dayCnt(E,'date'),borderColor:'#2fbf71',tension:.35,borderWidth:3,pointRadius:3.5,fill:true,backgroundColor:'rgba(47,191,113,.10)',cubicInterpolationMode:'monotone'},
     {label:'شكاوي موظفين',data:dayCnt(M,'entryDate'),borderColor:'#ef4444',tension:.35,borderWidth:3,pointRadius:3.5,fill:true,backgroundColor:'rgba(239,68,68,.08)',cubicInterpolationMode:'monotone'},
@@ -1350,7 +1370,7 @@ on('aFrom','change',renderAnalysis);on('aTo','change',renderAnalysis);
 /* ---- كروت المؤشرات التفاعلية: اضغط الكارت يفتح سجلاته ---- */
 function esc(v){return String(v==null?'':v).replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));}
 function openKpi(kind,extra){
-  const [E,M,P]=filteredData();
+  const {E,M,P,mk}=analysisData();
   let title='',rows=[],headers=[];
   if(kind==='exc'){title='🎫 كل الأكسبشن';headers=['التاريخ','الموظف','رقم التواصل','نوع الموبايل','المشكلة','النوع','السبب (Reason)','المبلغ','الوصف'];rows=E.map(r=>[r.date,r.agent,esc(r.contact),esc(r.mobileType||'—'),r.issue,r.exctype,esc(r.reason||'—'),money(+r.amount||0),esc(r.desc)]);}
   if(kind==='refund'){const R=E.filter(r=>+r.amount>0);title='💸 سجلات فيها مبالغ استرداد';headers=['التاريخ','الموظف','المشكلة','النوع','السبب (Reason)','المبلغ','الوصف'];rows=R.map(r=>[r.date,r.agent,r.issue,r.exctype,esc(r.reason||'—'),money(+r.amount||0),esc(r.desc)]);}
@@ -1358,7 +1378,7 @@ function openKpi(kind,extra){
   if(kind==='prod'){title='📱 مشاكل المنتجات';headers=['العميل','نوع الموبايل','رقم الموبايل','المنتج','تاريخ الشراء','المشكلة'];rows=P.map(r=>[esc(r.name),r.mobileType,esc(r.mobileNum),r.product,r.purchase,esc(r.desc)]);}
   if(kind==='top'){const top=countBy(E,r=>r.issue)[0];const issue=top?top[0]:extra;title='🖥 أكثر مشكلة تكرارًا: '+issue;headers=['التاريخ','الموظف','رقم التواصل','النوع','السبب (Reason)','المبلغ','الوصف'];rows=E.filter(r=>r.issue===issue).map(r=>[r.date,r.agent,esc(r.contact),r.exctype,esc(r.reason||'—'),money(+r.amount||0),esc(r.desc)]);}
   $('#kpiTitle').textContent=title;
-  $('#kpiSub').textContent=fmt(rows.length)+' سجل'+($('#aFrom').value||$('#aTo').value?' · حسب الفلتر الزمني المحدد':'');
+  $('#kpiSub').textContent=fmt(rows.length)+' سجل · '+monthLabel(mk)+(($('#aFrom').value||$('#aTo').value)?' · مع فلتر التاريخ':'');
   $('#kpiTable').innerHTML=rows.length
     ?'<tr>'+headers.map(h=>'<th style="padding:9px 11px;background:rgba(47,191,113,.12);color:#065f46;border-bottom:2px solid var(--bord);font-weight:800;white-space:nowrap">'+h+'</th>').join('')+'</tr>'
      +rows.map(r=>'<tr>'+r.map(c=>'<td style="padding:8px 11px;border-bottom:1px solid rgba(0,0,0,.06)">'+(c===''||c==null?'—':c)+'</td>').join('')+'</tr>').join('')
