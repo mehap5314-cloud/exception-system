@@ -261,6 +261,13 @@
           </select>
         </div>
         <div class="field"><label>مبلغ الاسترداد (Amount Refund)</label><input type="number" id="fAmount" min="0" step="0.01" placeholder="0.00"></div>
+        <div class="field" id="fRefundWrap" style="display:none"><label>حالة الريفاند (Refund Status)</label>
+          <select id="fRefundStatus">
+            <option value="">— اختار —</option>
+            <option>تم الريفاند</option>
+            <option>لسه هيعمل ريفاند</option>
+          </select>
+        </div>
         <div class="field full"><label>الوصف (Description)</label><textarea id="fDesc" placeholder="اكتب تفاصيل الحالة..."></textarea></div>
         <div class="form-actions">
           <button type="submit" class="btn success" id="excSubmit">✔ حفظ الأكسبشن</button>
@@ -390,6 +397,11 @@
         <div class="kpi" data-kpi="prod" title="اضغط لعرض السجل"><div class="ic">📱</div><div><div class="num" id="kProd">0</div><div class="lbl">مشاكل المنتجات</div></div></div>
         <div class="kpi" data-kpi="top" title="اضغط لعرض السجل"><div class="ic">🖥</div><div><div class="num" id="kTopIssue">—</div><div class="lbl">أكثر مشكلة تكرارًا</div></div></div>
       </div>
+      <div class="kpi-grid" style="margin-top:10px">
+        <div class="kpi" data-kpi="refundDone" title="اضغط لعرض سجلات الريفاند المكتملة" style="border:1px solid rgba(47,191,113,.45)"><div class="ic">✅</div><div><div class="num" id="kRefundDone" style="color:#15803d">0</div><div class="lbl">عملوا الريفاند</div></div></div>
+        <div class="kpi" data-kpi="refundPending" title="اضغط لعرض سجلات الريفاند المعلقة" style="border:1px solid rgba(245,158,11,.5)"><div class="ic">⏳</div><div><div class="num" id="kRefundPending" style="color:#b45309">0</div><div class="lbl">لسه هيعملوا ريفاند</div></div></div>
+        <div class="kpi" data-kpi="refundUnknown" title="اضغط لعرض الريفاند بدون حالة" style="border:1px solid rgba(91,140,255,.45)"><div class="ic">❔</div><div><div class="num" id="kRefundUnknown">0</div><div class="lbl">ريفاند بدون حالة</div></div></div>
+      </div>
     </div>
     <div class="grid">
       <div class="card span9"><h3 style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>المؤشرات شهريًا</span><select id="chMonth" style="font-family:inherit;font-size:.72rem;font-weight:800;padding:5px 10px;border-radius:10px;border:1px solid var(--bord);background:rgba(255,255,255,.55);color:var(--ink);cursor:pointer"></select></h3><div class="chart"><canvas id="chAllMonthly"></canvas></div></div>
@@ -459,10 +471,10 @@ function dedupeSheetRows(ss, cfg, ignore) {
   if (!layout.length) return 0;
   var vals = s.getRange(2, 1, s.getLastRow() - 1, cols).getValues();
   function norm(v) { if (v instanceof Date) v = normDate(v); return String(v === null || v === undefined ? "" : v).trim(); }
-  var reasonCol = -1;
-  layout.forEach(function (p) { if (p[0] === "reason") reasonCol = p[1] - 1; });
+  var reasonCol = -1, statusCol = -1;
+  layout.forEach(function (p) { if (p[0] === "reason") reasonCol = p[1] - 1; if (p[0] === "refundStatus") statusCol = p[1] - 1; });
   function baseKeyOf(row) {
-    return layout.filter(function (p) { return ignore.indexOf(p[0]) === -1 && p[0] !== "reason"; }).map(function (p) { return norm(row[p[1] - 1]); }).join("§");
+    return layout.filter(function (p) { return ignore.indexOf(p[0]) === -1 && p[0] !== "reason" && p[0] !== "refundStatus"; }).map(function (p) { return norm(row[p[1] - 1]); }).join("§");
   }
   function score(row) {
     var sc = 0;
@@ -484,15 +496,21 @@ function dedupeSheetRows(ss, cfg, ignore) {
   Object.keys(base).forEach(function (k) {
     var g = base[k];
     if (g.length < 2) return;
-    var reasons = [];
+    var reasons = [], stats = [];
     if (reasonCol > -1) g.forEach(function (idx) { var v = norm(vals[idx][reasonCol]); if (v && reasons.indexOf(v) === -1) reasons.push(v); });
-    if (reasons.length > 1) return; /* أسباب مختلفة = سجلات حقيقية مختلفة — متمسش أبدًا */
+    if (statusCol > -1) g.forEach(function (idx) { var v = norm(vals[idx][statusCol]); if (v && stats.indexOf(v) === -1) stats.push(v); });
+    if (reasons.length > 1 || stats.length > 1) return; /* أسباب أو حالات ريفاند مختلفة = سجلات حقيقية مختلفة — متمسش أبدًا */
     var best = g[0];
     g.forEach(function (idx) { if (score(vals[idx]) > score(vals[best])) best = idx; });
     if (reasons.length === 1 && reasonCol > -1 && !norm(vals[best][reasonCol])) {
       var src = -1;
       g.forEach(function (idx) { if (idx !== best && norm(vals[idx][reasonCol]) && src === -1) src = idx; });
       if (src > -1) s.getRange(best + 2, reasonCol + 1).setValue(vals[src][reasonCol]);
+    }
+    if (stats.length === 1 && statusCol > -1 && !norm(vals[best][statusCol])) {
+      var src2 = -1;
+      g.forEach(function (idx) { if (idx !== best && norm(vals[idx][statusCol]) && src2 === -1) src2 = idx; });
+      if (src2 > -1) s.getRange(best + 2, statusCol + 1).setValue(vals[src2][statusCol]);
     }
     g.forEach(function (idx) { if (idx !== best) toDelete.push(idx); });
   });
@@ -509,7 +527,7 @@ function doPost(e) {
       return ss.getSheetByName(eng) || ss.getSheetByName(arb) || ss.insertSheet(eng);
     }
     var CFG = {
-      exc: { eng: "Excibsons", arb: "الأكسبشن", keys: ["date","agent","contact"], headers: ["ID","Date","Agent","Contact Number","Mobile Type","Issue","Excibsons","Reason","Description","Amount Refund"],
+      exc: { eng: "Excibsons", arb: "الأكسبشن", keys: ["date","agent","contact"], headers: ["ID","Date","Agent","Contact Number","Mobile Type","Issue","Excibsons","Reason","Refund Status","Description","Amount Refund"],
         map: [ ["id", ["ID","Record ID"]],
                ["date", ["Date","التاريخ","تاريخ الفتح"]],
                ["agent", ["Agent","الموظف","اسم الموظف"]],
@@ -518,6 +536,7 @@ function doPost(e) {
                ["issue", ["Issue","المشكلة","نوع المشكلة"]],
                ["exctype", ["Excibsons","Exceptions","الأكسبشن"]],
                ["reason", ["Reason","السبب"]],
+               ["refundStatus", ["Refund Status","حالة الريفاند","حالة الرفاند"]],
                ["desc", ["Description","الوصف","تفاصيل"]],
                ["amount", ["Amount Refund","مبلغ الاسترداد"]] ] },
       emp: { eng: "Employee Issues", arb: "مشكلة موظف", keys: ["entryDate","name","phone"], headers: ["ID","Date","Customer","Customer Number","Mobile Type","Branch","Employee Name","Complaint"],
@@ -678,6 +697,7 @@ function doGet(e) {
                ["issue", ["Issue","المشكلة","نوع المشكلة"]],
                ["exctype", ["Excibsons","Exceptions","الأكسبشن"]],
                ["reason", ["Reason","السبب"]],
+               ["refundStatus", ["Refund Status","حالة الريفاند","حالة الرفاند"]],
                ["desc", ["Description","الوصف","تفاصيل"]],
                ["amount", ["Amount Refund","مبلغ الاسترداد"]] ] },
       emp: { eng: "Employee Issues", arb: "مشكلة موظف",
@@ -1013,8 +1033,19 @@ function validateInputs(ids){
 function resetExcForm(){
   $('#excForm').reset();
   $('#fDate').value=todayISO();
+  const rw=$('#fRefundWrap');if(rw)rw.style.display='none';
+  const rs=$('#fRefundStatus');if(rs)rs.value='';
   editExcId=null;$('#excSubmit').textContent='✔ حفظ الأكسبشن';$('#excCancel').style.display='none';
 }
+/* حالة الريفاند تظهر بس لما الأكسبشن يكون Refund */
+function toggleRefundStatus(){
+  const isRefund=$('#fExc').value==='Refund';
+  const rw=$('#fRefundWrap');
+  if(!rw)return;
+  rw.style.display=isRefund?'':'none';
+  if(!isRefund)$('#fRefundStatus').value='';
+}
+on('fExc','change',toggleRefundStatus);
 function saveExc(e){
   e.preventDefault();
   if(!validateInputs(['fDate','fAgent','fContact','fIssue','fExc']))return;
@@ -1023,6 +1054,7 @@ function saveExc(e){
     date:$('#fDate').value,agent:$('#fAgent').value.trim(),
     contact:$('#fContact').value.trim(),mobileType:$('#fMobileType').value.trim(),issue:$('#fIssue').value,
     exctype:$('#fExc').value,reason:$('#fReason').value,amount:parseFloat($('#fAmount').value)||0,
+    refundStatus:($('#fExc').value==='Refund')?($('#fRefundStatus').value||''):'',
     desc:$('#fDesc').value.trim()
   };
   if(editExcId){rec._synced=false;exc=exc.map(r=>r.id===editExcId?rec:r);toast('✔ تم تحديث السجل');}
@@ -1040,6 +1072,8 @@ function editExc(id){
   $('#fDate').value=r.date;$('#fAgent').value=r.agent;$('#fContact').value=r.contact;$('#fMobileType').value=r.mobileType||'';
   $('#fIssue').value=r.issue;$('#fExc').value=r.exctype;$('#fReason').value=r.reason||'';
   $('#fAmount').value=r.amount||'';$('#fDesc').value=r.desc||'';
+  toggleRefundStatus();
+  $('#fRefundStatus').value=r.refundStatus||'';
   $('#excSubmit').textContent='⟳ تحديث السجل';$('#excCancel').style.display='inline-flex';
   activateTab('exc');
 }
@@ -1205,14 +1239,20 @@ function refreshDatalists(){
 function excPill(v){const f=EXC_TYPES.find(t=>t[0]===v);return '<span class="p '+(f?f[1]:'p-blue')+'">'+esc(v||'-')+'</span>';}
 function issuePill(v){return '<span class="p p-blue">'+esc(v||'-')+'</span>';}
 function syncDot(rec){return '<span class="dot '+(rec._synced?'on':'off')+'" title="'+(rec._synced?'متزامن مع Google Sheet':'مش متزامن — استخدم "مزامنة الكل"')+'"></span>';}
+function refundPill(r){
+  if(!r||r.exctype!=='Refund')return '<span style="color:var(--ink2)">—</span>';
+  if(r.refundStatus==='تم الريفاند')return '<span class="p p-green">✅ تم</span>';
+  if(r.refundStatus==='لسه هيعمل ريفاند')return '<span class="p p-amber">⏳ لسه</span>';
+  return '<span class="p p-blue">غير محدد</span>';
+}
 function renderTables(){
   const q=($('#excSearch').value||'').toLowerCase();
   const rowsF=exc.filter(r=>!q||[r.agent,r.contact,r.mobileType,r.issue,r.exctype,r.desc].join(' ').toLowerCase().includes(q));
   $('#excCount').textContent='('+exc.length+' سجل)';
-  $('#tbExc').innerHTML='<thead><tr><th>الحفظ</th><th>#</th><th>التاريخ</th><th>الموظف</th><th>رقم التواصل</th><th>نوع الموبايل</th><th>المشكلة</th><th>الأكسبشن</th><th>السبب (Reason)</th><th>المبلغ</th><th>الوصف</th><th>إجراءات</th></tr></thead><tbody>'+
-    (rowsF.length?rowsF.map((r,i)=>'<tr><td>'+syncDot(r)+'</td><td>'+(i+1)+'</td><td>'+esc(r.date)+'</td><td><b>'+esc(r.agent)+'</b></td><td>'+esc(r.contact)+'</td><td>'+esc(r.mobileType||'—')+'</td><td>'+issuePill(r.issue)+'</td><td>'+excPill(r.exctype)+'</td><td>'+esc(r.reason||'—')+'</td><td>'+(r.amount?money(r.amount)+' ج':'—')+'</td><td class="wrap">'+esc(r.desc||'—')+'</td>'+
+  $('#tbExc').innerHTML='<thead><tr><th>الحفظ</th><th>#</th><th>التاريخ</th><th>الموظف</th><th>رقم التواصل</th><th>نوع الموبايل</th><th>المشكلة</th><th>الأكسبشن</th><th>السبب (Reason)</th><th>حالة الريفاند</th><th>المبلغ</th><th>الوصف</th><th>إجراءات</th></tr></thead><tbody>'+
+    (rowsF.length?rowsF.map((r,i)=>'<tr><td>'+syncDot(r)+'</td><td>'+(i+1)+'</td><td>'+esc(r.date)+'</td><td><b>'+esc(r.agent)+'</b></td><td>'+esc(r.contact)+'</td><td>'+esc(r.mobileType||'—')+'</td><td>'+issuePill(r.issue)+'</td><td>'+excPill(r.exctype)+'</td><td>'+esc(r.reason||'—')+'</td><td>'+refundPill(r)+'</td><td>'+(r.amount?money(r.amount)+' ج':'—')+'</td><td class="wrap">'+esc(r.desc||'—')+'</td>'+
       '<td><button class="btn small" onclick="editExc(\''+r.id+'\')">✎</button> <button class="btn small danger" onclick="delExc(\''+r.id+'\')">🗑</button></td></tr>').join('')
-    :'<tr><td colspan="12" style="text-align:center;color:var(--ink2);padding:26px">مفيش سجلات لسه — ابدأ بإدخال أول أكسبشن ✍️</td></tr>')+'</tbody>';
+    :'<tr><td colspan="13" style="text-align:center;color:var(--ink2);padding:26px">مفيش سجلات لسه — ابدأ بإدخال أول أكسبشن ✍️</td></tr>')+'</tbody>';
 
   const q2=($('#empSearch').value||'').toLowerCase();
   const rowsE=emp.filter(r=>!q2||[r.name,r.phone,r.mobileType,r.branch,r.agent,r.complaint].join(' ').toLowerCase().includes(q2));
@@ -1328,6 +1368,14 @@ function renderAnalysis(){
   $('#kProd').textContent=fmt(P.length);
   const topIssue=countBy(E,r=>r.issue)[0];
   $('#kTopIssue').textContent=topIssue?topIssue[0]:'—';
+  /* تحليل حالة الريفاند — العملاء اللي عملوا الريفاند واللي لسه */
+  const RX=E.filter(r=>r.exctype==='Refund'||(+r.amount||0)>0);
+  const rd=RX.filter(r=>r.refundStatus==='تم الريفاند').length;
+  const rp=RX.filter(r=>r.refundStatus==='لسه هيعمل ريفاند').length;
+  const elDone=$('#kRefundDone'),elPend=$('#kRefundPending'),elUnk=$('#kRefundUnknown');
+  if(elDone)elDone.textContent=fmt(rd);
+  if(elPend)elPend.textContent=fmt(rp);
+  if(elUnk)elUnk.textContent=fmt(RX.length-rd-rp);
 
   /* المؤشرات شهريًا: رسم يومي لكل أيام الشهر المختار مع قيمة فوق كل نقطة */
   /* المؤشرات شهريًا: مشاكل المنتجات تُحسب من تاريخ التسجيل (مش تاريخ الشراء) */
@@ -1372,10 +1420,18 @@ function esc(v){return String(v==null?'':v).replace(/[<>&"]/g,c=>({'<':'&lt;','>
 function openKpi(kind,extra){
   const {E,M,P,mk}=analysisData();
   let title='',rows=[],headers=[];
-  if(kind==='exc'){title='🎫 كل الأكسبشن';headers=['التاريخ','الموظف','رقم التواصل','نوع الموبايل','المشكلة','النوع','السبب (Reason)','المبلغ','الوصف'];rows=E.map(r=>[r.date,r.agent,esc(r.contact),esc(r.mobileType||'—'),r.issue,r.exctype,esc(r.reason||'—'),money(+r.amount||0),esc(r.desc)]);}
-  if(kind==='refund'){const R=E.filter(r=>+r.amount>0);title='💸 سجلات فيها مبالغ استرداد';headers=['التاريخ','الموظف','المشكلة','النوع','السبب (Reason)','المبلغ','الوصف'];rows=R.map(r=>[r.date,r.agent,r.issue,r.exctype,esc(r.reason||'—'),money(+r.amount||0),esc(r.desc)]);}
+  if(kind==='exc'){title='🎫 كل الأكسبشن';headers=['التاريخ','الموظف','رقم التواصل','نوع الموبايل','المشكلة','النوع','السبب (Reason)','حالة الريفاند','المبلغ','الوصف'];rows=E.map(r=>[r.date,r.agent,esc(r.contact),esc(r.mobileType||'—'),r.issue,r.exctype,esc(r.reason||'—'),refundPill(r),money(+r.amount||0),esc(r.desc)]);}
+  if(kind==='refund'){const R=E.filter(r=>+r.amount>0);title='💸 سجلات فيها مبالغ استرداد';headers=['التاريخ','الموظف','المشكلة','النوع','السبب (Reason)','حالة الريفاند','المبلغ','الوصف'];rows=R.map(r=>[r.date,r.agent,r.issue,r.exctype,esc(r.reason||'—'),refundPill(r),money(+r.amount||0),esc(r.desc)]);}
   if(kind==='emp'){title='👥 شكاوي الموظفين';headers=['التاريخ','العميل','رقم العميل','نوع الموبايل','الفرع','الموظف','الشكوي'];rows=M.map(r=>[r.entryDate,esc(r.name),esc(r.phone),r.mobileType,r.branch,esc(r.agent),esc(r.complaint)]);}
   if(kind==='prod'){title='📱 مشاكل المنتجات';headers=['العميل','نوع الموبايل','رقم الموبايل','المنتج','تاريخ الشراء','المشكلة'];rows=P.map(r=>[esc(r.name),r.mobileType,esc(r.mobileNum),r.product,r.purchase,esc(r.desc)]);}
+  if(kind==='refundDone'||kind==='refundPending'||kind==='refundUnknown'){
+    const lab={refundDone:'✅ عملوا الريفاند',refundPending:'⏳ لسه هيعملوا ريفاند',refundUnknown:'❔ ريفاند بدون حالة'}[kind];
+    const R=E.filter(r=>(r.exctype==='Refund'||(+r.amount||0)>0)&&((kind==='refundDone'&&r.refundStatus==='تم الريفاند')||(kind==='refundPending'&&r.refundStatus==='لسه هيعمل ريفاند')||(kind==='refundUnknown'&&r.refundStatus!=='تم الريفاند'&&r.refundStatus!=='لسه هيعمل ريفاند')));
+    const tot=R.reduce((a,r)=>a+(+r.amount||0),0);
+    title=lab+' — '+fmt(R.length)+' سجل · '+money(tot)+' ج';
+    headers=['التاريخ','الموظف','رقم التواصل','المشكلة','السبب (Reason)','الحالة','المبلغ','الوصف'];
+    rows=R.map(r=>[r.date,r.agent,esc(r.contact),r.issue,esc(r.reason||'—'),refundPill(r),money(+r.amount||0),esc(r.desc)]);
+  }
   if(kind==='top'){const top=countBy(E,r=>r.issue)[0];const issue=top?top[0]:extra;title='🖥 أكثر مشكلة تكرارًا: '+issue;headers=['التاريخ','الموظف','رقم التواصل','النوع','السبب (Reason)','المبلغ','الوصف'];rows=E.filter(r=>r.issue===issue).map(r=>[r.date,r.agent,esc(r.contact),r.exctype,esc(r.reason||'—'),money(+r.amount||0),esc(r.desc)]);}
   $('#kpiTitle').textContent=title;
   $('#kpiSub').textContent=fmt(rows.length)+' سجل · '+monthLabel(mk)+(($('#aFrom').value||$('#aTo').value)?' · مع فلتر التاريخ':'');
@@ -1407,7 +1463,7 @@ function pushRec(type,rec){
     return;
   }
   const payload={};
-  if(type==='exc')Object.assign(payload,{type:'exc',id:rec.id,date:rec.date,agent:rec.agent,contact:rec.contact,mobileType:rec.mobileType||'',issue:rec.issue,exctype:rec.exctype,reason:rec.reason||'',desc:rec.desc,amount:rec.amount});
+  if(type==='exc')Object.assign(payload,{type:'exc',id:rec.id,date:rec.date,agent:rec.agent,contact:rec.contact,mobileType:rec.mobileType||'',issue:rec.issue,exctype:rec.exctype,reason:rec.reason||'',refundStatus:rec.refundStatus||'',desc:rec.desc,amount:rec.amount});
   if(type==='emp')Object.assign(payload,{type:'emp',id:rec.id,entryDate:rec.entryDate,name:rec.name,phone:rec.phone,mobileType:rec.mobileType,branch:rec.branch,agent:rec.agent,complaint:rec.complaint});
   if(type==='prod')Object.assign(payload,{type:'prod',id:rec.id,name:rec.name,mobileType:rec.mobileType,mobileNum:rec.mobileNum,product:rec.product,purchase:rec.purchase,desc:rec.desc,entryDate:rec.entryDate});
   if(type==='tech')Object.assign(payload,{type:'tech',id:rec.id,entryDate:rec.entryDate,name:rec.name,phone:rec.phone,mobileType:rec.mobileType,branch:rec.branch,agent:rec.agent,complaint:rec.complaint});
@@ -1515,7 +1571,7 @@ on('gsCopy','click',()=>{
 on('exportBtn','click',()=>{
   try{
     const wb=XLSX.utils.book_new();
-    const s1=exc.map(r=>({'Date':r.date,'Agent':r.agent,'Contact Number':r.contact,'Mobile Type':r.mobileType||'','Issue':r.issue,'Excibsons':r.exctype,'Reason':r.reason||'','Description':r.desc||'','Amount Refund':r.amount||''}));
+    const s1=exc.map(r=>({'Date':r.date,'Agent':r.agent,'Contact Number':r.contact,'Mobile Type':r.mobileType||'','Issue':r.issue,'Excibsons':r.exctype,'Reason':r.reason||'','Refund Status':r.refundStatus||'','Description':r.desc||'','Amount Refund':r.amount||''}));
     const s2=emp.map(r=>({'Date':r.entryDate,'Customer':r.name,'Customer Number':r.phone,'Mobile Type':r.mobileType,'Branch':r.branch,'Employee Name':r.agent,'Complaint':r.complaint||''}));
     const s3=prod.map(r=>({'Customer':r.name,'Mobile Type':r.mobileType,'Mobile Number':r.mobileNum,'Product':r.product,'Purchase Date':r.purchase,'Problem':r.desc||'','Recorded On':r.entryDate}));
     const s4=tech.map(r=>({'Date':r.entryDate,'Customer':r.name,'Customer Number':r.phone,'Branch':r.branch,'Employee Name':r.agent,'Mobile Type':r.mobileType,'Complaint':r.complaint||''}));
@@ -1585,6 +1641,7 @@ on('importFile','change',async e=>{
              hC=pk(['contact'],['تواصل','موبايل']),hMT=pk(['mobile type','mobile'],['نوع الموبايل','نوع']),
              hI=pk(['issue'],['مشكلة']),
              hE=pk(['excibson','exception'],['اكسبشن','أكسبشن']),hRS=pk(['reason'],['سبب','السبب']),
+             hRF=pk(['refund status','refundstatus','status'],['حالة الريفاند','حالة']),
              hDe=pk(['desc','descript'],['وصف','الوصف']),
              hR=pk(['amount','refund'],['مبلغ','استرداد']);
         rows.forEach(r=>{
@@ -1595,6 +1652,7 @@ on('importFile','change',async e=>{
             issue:hI?String(r[hI]||'').trim():'Others',
             exctype:hE?String(r[hE]||'').trim():'Others',
             reason:hRS?String(r[hRS]||'').trim():'',
+            refundStatus:hRF?String(r[hRF]||'').trim():'',
             amount:parseFloat(String(hR?r[hR]||'0':'0').replace(/[^\d.]/g,''))||0,
             desc:hDe?String(r[hDe]||'').trim():''});
           nE++;
@@ -1629,7 +1687,7 @@ function normDate(v){
   return s;
 }
 function signatureOf(type,r){
-  if(type==='exc')return [normDate(r.date),String(r.agent||'').trim(),String(r.contact||'').trim(),String(r.mobileType||'').trim(),String(r.issue||'').trim(),String(r.exctype||'').trim(),String(r.reason||'').trim(),String(+r.amount||0),String(r.desc||'').trim()].join('§');
+  if(type==='exc')return [normDate(r.date),String(r.agent||'').trim(),String(r.contact||'').trim(),String(r.mobileType||'').trim(),String(r.issue||'').trim(),String(r.exctype||'').trim(),String(r.reason||'').trim(),String(r.refundStatus||'').trim(),String(+r.amount||0),String(r.desc||'').trim()].join('§');
   if(type==='emp')return [normDate(r.entryDate),String(r.name||'').trim(),String(r.phone||'').trim(),String(r.mobileType||'').trim(),String(r.branch||'').trim(),String(r.agent||'').trim(),String(r.complaint||'').trim()].join('§');
   if(type==='tech')return [normDate(r.entryDate),String(r.name||'').trim(),String(r.phone||'').trim(),String(r.mobileType||'').trim(),String(r.branch||'').trim(),String(r.agent||'').trim(),String(r.complaint||'').trim()].join('§');
   return [normDate(r.entryDate),String(r.name||'').trim(),String(r.mobileType||'').trim(),String(r.mobileNum||'').trim(),String(r.product||'').trim(),normDate(r.purchase),String(r.desc||'').trim()].join('§');
@@ -1675,10 +1733,12 @@ function dedupeAll(){
         const g=base[k];
         if(g.length<2)return;
         const reasons=[...new Set(g.map(r=>String(r.reason||'').trim()).filter(Boolean))];
-        if(reasons.length>1)return; /* أسباب مختلفة = سجلات مختلفة */
+        const stats=[...new Set(g.map(r=>String(r.refundStatus||'').trim()).filter(Boolean))];
+        if(reasons.length>1||stats.length>1)return; /* أسباب أو حالات ريفاند مختلفة = سجلات مختلفة */
         let keep=g[0];
         g.forEach(r=>{if(recScore(type,r)>recScore(type,keep))keep=r;});
         if(reasons.length===1&&!String(keep.reason||'').trim())keep.reason=reasons[0];
+        if(stats.length===1&&!String(keep.refundStatus||'').trim())keep.refundStatus=stats[0];
         g.forEach(r=>{
           if(r===keep)return;
           if(r._synced&&r.id&&(!keep._synced||!keep.id)){keep._synced=true;keep.id=r.id;}
