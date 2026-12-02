@@ -355,6 +355,9 @@
       <h3>🗂 سجل الأكسبشن <span class="count" id="excCount"></span></h3>
       <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap">
         <input class="search" id="excSearch" placeholder="🔎 بحث بالموظف / الأكسبشن / الوصف...">
+        <select class="search" id="excTypeFilter" style="min-width:180px;cursor:pointer">
+          <option value="">🎫 كل الأكسبشن</option>
+        </select>
       </div>
       <div class="table-wrap"><table id="tbExc"></table></div>
     </div>
@@ -398,9 +401,9 @@
         <div class="kpi" data-kpi="top" title="اضغط لعرض السجل"><div class="ic">🖥</div><div><div class="num" id="kTopIssue">—</div><div class="lbl">أكثر مشكلة تكرارًا</div></div></div>
       </div>
       <div class="kpi-grid" style="margin-top:10px">
-        <div class="kpi" data-kpi="refundDone" title="اضغط لعرض سجلات الريفاند المكتملة" style="border:1px solid rgba(47,191,113,.45)"><div class="ic">✅</div><div><div class="num" id="kRefundDone" style="color:#15803d">0</div><div class="lbl">عملوا الريفاند</div></div></div>
-        <div class="kpi" data-kpi="refundPending" title="اضغط لعرض سجلات الريفاند المعلقة" style="border:1px solid rgba(245,158,11,.5)"><div class="ic">⏳</div><div><div class="num" id="kRefundPending" style="color:#b45309">0</div><div class="lbl">لسه هيعملوا ريفاند</div></div></div>
-        <div class="kpi" data-kpi="refundUnknown" title="اضغط لعرض الريفاند بدون حالة" style="border:1px solid rgba(91,140,255,.45)"><div class="ic">❔</div><div><div class="num" id="kRefundUnknown">0</div><div class="lbl">ريفاند بدون حالة</div></div></div>
+        <div class="kpi" data-kpi="refundDone" title="اضغط لعرض سجلات الريفاند المكتملة" style="border:1px solid rgba(47,191,113,.45)"><div class="ic">✅</div><div><div class="num" id="kRefundDone" style="color:#15803d">0</div><div class="lbl">عملوا الريفاند</div><div class="num" id="kRefundDoneAmt" style="font-size:1.05rem;color:#15803d;margin-top:2px">0 ج</div></div></div>
+        <div class="kpi" data-kpi="refundPending" title="اضغط لعرض سجلات الريفاند المعلقة" style="border:1px solid rgba(245,158,11,.5)"><div class="ic">⏳</div><div><div class="num" id="kRefundPending" style="color:#b45309">0</div><div class="lbl">لسه هيعملوا ريفاند</div><div class="num" id="kRefundPendingAmt" style="font-size:1.05rem;color:#b45309;margin-top:2px">0 ج</div></div></div>
+        <div class="kpi" data-kpi="refundUnknown" title="اضغط لعرض الريفاند بدون حالة" style="border:1px solid rgba(91,140,255,.45)"><div class="ic">❔</div><div><div class="num" id="kRefundUnknown">0</div><div class="lbl">ريفاند بدون حالة</div><div class="num" id="kRefundUnknownAmt" style="font-size:1.05rem;margin-top:2px">0 ج</div></div></div>
       </div>
     </div>
     <div class="grid">
@@ -1247,8 +1250,9 @@ function refundPill(r){
 }
 function renderTables(){
   const q=($('#excSearch').value||'').toLowerCase();
-  const rowsF=exc.filter(r=>!q||[r.agent,r.contact,r.mobileType,r.issue,r.exctype,r.desc].join(' ').toLowerCase().includes(q));
-  $('#excCount').textContent='('+exc.length+' سجل)';
+  const tf=($('#excTypeFilter')&&$('#excTypeFilter').value)||'';
+  const rowsF=exc.filter(r=>(!tf||r.exctype===tf)&&(!q||[r.agent,r.contact,r.mobileType,r.issue,r.exctype,r.desc].join(' ').toLowerCase().includes(q)));
+  $('#excCount').textContent=tf?'('+rowsF.length+' من '+exc.length+' سجل)':'('+exc.length+' سجل)';
   $('#tbExc').innerHTML='<thead><tr><th>الحفظ</th><th>#</th><th>التاريخ</th><th>الموظف</th><th>رقم التواصل</th><th>نوع الموبايل</th><th>المشكلة</th><th>الأكسبشن</th><th>السبب (Reason)</th><th>حالة الريفاند</th><th>المبلغ</th><th>الوصف</th><th>إجراءات</th></tr></thead><tbody>'+
     (rowsF.length?rowsF.map((r,i)=>'<tr><td>'+syncDot(r)+'</td><td>'+(i+1)+'</td><td>'+esc(r.date)+'</td><td><b>'+esc(r.agent)+'</b></td><td>'+esc(r.contact)+'</td><td>'+esc(r.mobileType||'—')+'</td><td>'+issuePill(r.issue)+'</td><td>'+excPill(r.exctype)+'</td><td>'+esc(r.reason||'—')+'</td><td>'+refundPill(r)+'</td><td>'+(r.amount?money(r.amount)+' ج':'—')+'</td><td class="wrap">'+esc(r.desc||'—')+'</td>'+
       '<td><button class="btn small" onclick="editExc(\''+r.id+'\')">✎</button> <button class="btn small danger" onclick="delExc(\''+r.id+'\')">🗑</button></td></tr>').join('')
@@ -1279,6 +1283,7 @@ function renderTables(){
     :'<tr><td colspan="10" style="text-align:center;color:var(--ink2);padding:26px">مفيش سجلات لسه — ابدأ بتسجيل أول Technical Issue ✍️</td></tr>')+'</tbody>';
 }
 on('excSearch','input',renderTables);
+on('excTypeFilter','change',renderTables);
 on('empSearch','input',renderTables);
 on('prodSearch','input',renderTables);
 on('techSearch','input',renderTables);
@@ -1370,12 +1375,18 @@ function renderAnalysis(){
   $('#kTopIssue').textContent=topIssue?topIssue[0]:'—';
   /* تحليل حالة الريفاند — العملاء اللي عملوا الريفاند واللي لسه */
   const RX=E.filter(r=>r.exctype==='Refund'||(+r.amount||0)>0);
-  const rd=RX.filter(r=>r.refundStatus==='تم الريفاند').length;
-  const rp=RX.filter(r=>r.refundStatus==='لسه هيعمل ريفاند').length;
+  const rDone=RX.filter(r=>r.refundStatus==='تم الريفاند');
+  const rPend=RX.filter(r=>r.refundStatus==='لسه هيعمل ريفاند');
+  const rUnk=RX.filter(r=>r.refundStatus!=='تم الريفاند'&&r.refundStatus!=='لسه هيعمل ريفاند');
+  const sumAmt=a=>a.reduce((s,r)=>s+(+r.amount||0),0);
   const elDone=$('#kRefundDone'),elPend=$('#kRefundPending'),elUnk=$('#kRefundUnknown');
-  if(elDone)elDone.textContent=fmt(rd);
-  if(elPend)elPend.textContent=fmt(rp);
-  if(elUnk)elUnk.textContent=fmt(RX.length-rd-rp);
+  if(elDone)elDone.textContent=fmt(rDone.length);
+  if(elPend)elPend.textContent=fmt(rPend.length);
+  if(elUnk)elUnk.textContent=fmt(rUnk.length);
+  const aDone=$('#kRefundDoneAmt'),aPend=$('#kRefundPendingAmt'),aUnk=$('#kRefundUnknownAmt');
+  if(aDone)aDone.textContent=money(sumAmt(rDone))+' ج';
+  if(aPend)aPend.textContent=money(sumAmt(rPend))+' ج';
+  if(aUnk)aUnk.textContent=money(sumAmt(rUnk))+' ج';
 
   /* المؤشرات شهريًا: رسم يومي لكل أيام الشهر المختار مع قيمة فوق كل نقطة */
   /* المؤشرات شهريًا: مشاكل المنتجات تُحسب من تاريخ التسجيل (مش تاريخ الشراء) */
@@ -1847,6 +1858,11 @@ on('installBtn','click',async()=>{
 (function fillReasons(){
   const s=$('#fReason');
   EXC_REASONS.forEach(r=>{const o=document.createElement('option');o.value=r;o.textContent=r;s.appendChild(o);});
+})();
+(function fillExcTypeFilter(){
+  const s=$('#excTypeFilter');
+  if(!s)return;
+  EXC_TYPES.forEach(t=>{const o=document.createElement('option');o.value=t[0];o.textContent=t[0];s.appendChild(o);});
 })();
 resetExcForm();
 resetEmpForm();
